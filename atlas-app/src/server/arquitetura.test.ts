@@ -11,7 +11,7 @@ import path from 'node:path';
 const SRC = path.resolve(__dirname, '..');
 const ler = (relativo: string) => fs.readFileSync(path.join(SRC, relativo), 'utf8');
 // DAOs sem construtor: a conexão chega como 1º parâmetro de cada método
-const DAOS_SEM_CONSTRUTOR = ['AtendidoDAO', 'DoacaoDinheiroDAO', 'DoacaoProdutoDAO', 'ProdutoDAO', 'MovimentacaoEstoqueDAO'];
+const DAOS_SEM_CONSTRUTOR = ['ProdutoDAO', 'MovimentacaoEstoqueDAO'];
 const importa = (codigo: string, modulo: RegExp) =>
   new RegExp(`import\\s[^;]*from\\s+['"][^'"]*${modulo.source}['"]`).test(codigo);
 

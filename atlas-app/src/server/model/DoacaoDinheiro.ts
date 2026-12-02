@@ -91,11 +91,11 @@ export class DoacaoDinheiro {
 
   /** Grava a doação do doador já resolvido pelo Controller. Chamar dentro de uma transação. */
   async incluir(conexao: ExecutorSQL, doadorId: number): Promise<void> {
-    this.id = await new DoacaoDinheiroDAO().inserir(conexao, doadorId, this.valor, this.formaRecebimento, this.getDataRecebimentoIso());
+    this.id = await new DoacaoDinheiroDAO(conexao).inserir(doadorId, this.valor, this.formaRecebimento, this.getDataRecebimentoIso());
   }
 
   static async consultar(conexao: ExecutorSQL, filtro: FiltroDoacao): Promise<DoacaoDinheiroRegistro[]> {
-    return new DoacaoDinheiroDAO().consultar(conexao, {
+    return new DoacaoDinheiroDAO(conexao).consultar({
       doadorId: filtro.getDoadorId(),
       somenteAnonimos: filtro.isSomenteAnonimos(),
       dataInicialIso: filtro.getDataInicial(),
