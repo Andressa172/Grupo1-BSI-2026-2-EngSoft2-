@@ -33,9 +33,34 @@ export class CardapioDiario {
     const tipo = textoSeguro(atributos.tipoRefeicao);
     this.tipoRefeicao = (TIPOS_REFEICAO as readonly string[]).includes(tipo) ? (tipo as TipoRefeicao) : '';
     this.itensEmFormatoInvalido = atributos.itens !== undefined && !Array.isArray(atributos.itens);
-    this.itens = Array.isArray(atributos.itens)
+    const itensBrutos = Array.isArray(atributos.itens)
       ? atributos.itens.slice(0, MAXIMO_ITENS + 1).map((i) => new ItemCardapio(i))
       : [];
+    this.itens = CardapioDiario.somarItensRepetidos(itensBrutos);
+  }
+
+
+  private static somarItensRepetidos(itens: ItemCardapio[]): ItemCardapio[] {
+    const somados: ItemCardapio[] = [];
+    const indicePorProduto = new Map<number, number>();
+
+    for (const item of itens) {
+      if (Number.isInteger(item.getProdutoId())) {
+        const indiceExistente = indicePorProduto.get(item.getProdutoId());
+        if (indiceExistente !== undefined) {
+          const existente = somados[indiceExistente];
+          somados[indiceExistente] = new ItemCardapio({
+            produtoId: existente.getProdutoId(),
+            quantidadeUtilizada: existente.getQuantidadeUtilizada() + item.getQuantidadeUtilizada(),
+          });
+          continue;
+        }
+        indicePorProduto.set(item.getProdutoId(), somados.length);
+      }
+      somados.push(item);
+    }
+
+    return somados;
   }
 
   getId(): number | undefined {

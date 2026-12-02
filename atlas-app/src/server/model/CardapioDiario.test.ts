@@ -50,4 +50,22 @@ describe('Model CardapioDiario - RF_F10 Criar Cardápio Diário', () => {
     });
     expect(cardapio.validar()).toHaveProperty('item.0.quantidadeUtilizada');
   });
+
+  it('soma a quantidade do mesmo alimento lançado mais de uma vez em uma única linha', () => {
+    const cardapio = new CardapioDiario({
+      data: amanha(),
+      tipoRefeicao: 'ALMOCO',
+      itens: [
+        { produtoId: 1, quantidadeUtilizada: 2 },
+        { produtoId: 1, quantidadeUtilizada: 3 },
+        { produtoId: 2, quantidadeUtilizada: 5 },
+      ],
+    });
+    const itens = cardapio.getItens();
+    expect(itens).toHaveLength(2);
+    expect(itens[0].getProdutoId()).toBe(1);
+    expect(itens[0].getQuantidadeUtilizada()).toBe(5);
+    expect(itens[1].getProdutoId()).toBe(2);
+    expect(itens[1].getQuantidadeUtilizada()).toBe(5);
+  });
 });
