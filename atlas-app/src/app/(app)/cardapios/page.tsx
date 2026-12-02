@@ -141,6 +141,17 @@ export default function CardapiosPage() {
   const alimentos = produtos.filter((p) => p.categoria === 'Alimento');
   const alimentosVencendo = produtosProximosDoVencimento(alimentos);
 
+  // estoque do alimento já descontando o que outras linhas do formulário aberto vão consumir -
+  // sem isso, o select mostraria sempre o estoque original, mesmo depois de já ter usado parte
+  // dele em outra linha do mesmo cardápio (só é atualizado de verdade quando o estoque é salvo).
+  function estoqueDisponivel(produto: Produto, indiceAtual: number): number {
+    const usadoEmOutrasLinhas = itens.reduce((soma, item, i) => {
+      if (i === indiceAtual || Number(item.produtoId) !== produto.id) return soma;
+      return soma + (Number(item.quantidade) || 0);
+    }, 0);
+    return produto.quantidade_estoque - usadoEmOutrasLinhas;
+  }
+
   const carregar = useCallback(async (f: DadosFiltroCardapio): Promise<Record<string, string>> => {
     try {
       const resposta = await fetch(`/api/cardapios?${montarParametros(f)}`);
@@ -210,8 +221,26 @@ export default function CardapiosPage() {
     setModalAberto(true);
   }
 
+  // quando o alimento escolhido já está em outra linha, soma a quantidade na linha existente e
+  // remove a linha atual - evita ter o mesmo alimento duas vezes no cardápio (igual ao RF_F9 -
+  // Alocar Recursos para Eventos). Só mescla depois que a quantidade da linha nova já foi
+  // digitada, senão a linha some antes de dar tempo.
   function atualizarItem(indice: number, mudanca: Partial<LinhaItemForm>) {
-    setItens((atual) => atual.map((item, i) => (i === indice ? { ...item, ...mudanca } : item)));
+    setItens((atual) => {
+      const novo = atual.map((item, i) => (i === indice ? { ...item, ...mudanca } : item));
+      const linha = novo[indice];
+      const mudouCampoRelevante = mudanca.produtoId !== undefined || mudanca.quantidade !== undefined;
+      if (mudouCampoRelevante && linha.produtoId !== '' && linha.quantidade !== '') {
+        const outroIndice = novo.findIndex((item, i) => i !== indice && item.produtoId === linha.produtoId);
+        if (outroIndice !== -1) {
+          const quantidadeSomada = (Number(novo[outroIndice].quantidade) || 0) + (Number(linha.quantidade) || 0);
+          return novo
+            .map((item, i) => (i === outroIndice ? { ...item, quantidade: String(quantidadeSomada) } : item))
+            .filter((_, i) => i !== indice);
+        }
+      }
+      return novo;
+    });
   }
 
   async function salvar(e: React.FormEvent) {
@@ -355,6 +384,9 @@ export default function CardapiosPage() {
         onClose={() => setModalAberto(false)}
       >
         <form onSubmit={salvar} noValidate className="flex flex-col gap-4">
+          <p className="text-xs text-foreground/50">
+            Campos com <span className="text-primary font-semibold">*</span> são obrigatórios.
+          </p>
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div>
               <Field label="Data do cardápio *">
@@ -426,7 +458,7 @@ export default function CardapiosPage() {
                         </option>
                         {alimentos.map((p) => (
                           <option key={p.id} value={p.id}>
-                            {p.nome} ({p.quantidade_estoque} {p.unidade_medida} em estoque)
+                            {p.nome} ({estoqueDisponivel(p, indice)} {p.unidade_medida} em estoque)
                           </option>
                         ))}
                       </Select>

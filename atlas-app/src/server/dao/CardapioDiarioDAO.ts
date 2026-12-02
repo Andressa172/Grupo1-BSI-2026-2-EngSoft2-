@@ -1,4 +1,7 @@
-// DAO - CardapioDiario (RF_F10). Só executa SQL, sempre com parâmetros.
+// DAO - CardapioDiario (RF_F10 - Criar Cardápio Diário)
+// Quem cria este DAO é o Model CardapioDiario, com a conexão que recebe do CriarCardapioController.
+// O DAO só executa SQL com parâmetros: recebe a conexão no construtor e os dados por parâmetro, e
+// devolve registros simples (CardapioRegistro). Quem monta o CardapioDiario é o Model.
 import type { ExecutorSQL } from './tipos';
 import type { TipoRefeicao } from '../model/CardapioDiario';
 import type { FiltroCardapio } from '../model/FiltroCardapio';
