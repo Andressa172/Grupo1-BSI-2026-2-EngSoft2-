@@ -84,6 +84,25 @@ describe.skipIf(!TEM_BANCO_DE_TESTE)('Doações - integração (PostgreSQL)', ()
       expect(await estoque(arroz)).toBe(antes + 4);
     });
 
+    it('mesmo produto repetido (mesma validade) vira um item só; validades diferentes continuam separadas', async () => {
+      const antes = await estoque(arroz);
+      const itensAntes = await contar('item_doacao');
+      const r = await rotas.produto.POST(
+        json({
+          doador: { tipo: 'anonimo' },
+          dataRecebimento: hoje(),
+          itens: [
+            { produtoId: arroz, quantidade: 5 },
+            { produtoId: String(arroz), quantidade: '3' },
+            { produtoId: arroz, quantidade: 2, dataValidade: '01/01/2999' },
+          ],
+        })
+      );
+      expect(r.status).toBe(201);
+      expect(await estoque(arroz)).toBe(antes + 10); // 5 + 3 + 2, sem perder nada
+      expect(await contar('item_doacao')).toBe(itensAntes + 2); // 5+3 juntos; o de outra validade separado
+    });
+
     it('doador novo é criado junto; doador anônimo funciona', async () => {
       const antes = await contar('doador');
       expect(

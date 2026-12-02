@@ -32,6 +32,29 @@ function lancarSeTiverErros(erros: ErrosDeCampo): void {
   }
 }
 
+// O mesmo produto repetido na doação (com a mesma validade) vira um só item, com as quantidades somadas.
+// Validades diferentes continuam separadas (são lotes diferentes). Quem cria os ItemDoacao é o Controller.
+function somarItensRepetidos(itens: ItemDoacao[]): ItemDoacao[] {
+  const somados: ItemDoacao[] = [];
+  const posicaoPorChave = new Map<string, number>();
+  for (const item of itens) {
+    const chave = `${item.getProdutoId()}|${item.getTextoValidade()}`;
+    const posicao = posicaoPorChave.get(chave);
+    if (posicao === undefined) {
+      posicaoPorChave.set(chave, somados.length);
+      somados.push(item);
+    } else {
+      const existente = somados[posicao];
+      somados[posicao] = new ItemDoacao({
+        produtoId: existente.getProdutoId(),
+        quantidade: existente.getQuantidade() + item.getQuantidade(),
+        dataValidade: existente.getTextoValidade(),
+      });
+    }
+  }
+  return somados;
+}
+
 // o corpo da requisição: os dados da doação mais a escolha do doador
 type CorpoDoacao = Partial<DoacaoProdutoAtributos> & { doador?: unknown };
 
@@ -62,10 +85,14 @@ export class ReceberDoacaoProdutoController {
     const corpo = comoObjeto(dados);
     // o Controller cria os itens; o limite evita processar listas gigantes (a doação acusa o excesso)
     const itens = Array.isArray(corpo.itens) ? corpo.itens.slice(0, MAXIMO_ITENS + 1).map((i) => new ItemDoacao(i)) : [];
-    const doacao = new DoacaoProduto(corpo, itens);
+    const doacaoRecebida = new DoacaoProduto(corpo, itens);
     const selecao = new SelecaoDoador(corpo.doador);
     const novo = selecao.isNovo() ? new Doador(selecao.getDadosNovoDoador()) : null;
-    lancarSeTiverErros({ ...selecao.validar(novo?.validar()), ...doacao.validar() });
+    lancarSeTiverErros({ ...selecao.validar(novo?.validar()), ...doacaoRecebida.validar() });
+
+    // com tudo válido, junta os itens repetidos e valida de novo (a soma também respeita os limites)
+    const doacao = new DoacaoProduto(corpo, somarItensRepetidos(itens));
+    lancarSeTiverErros(doacao.validar());
 
     await this.conexao.comTransacao(async (cliente) => {
       const doadorId = await this.obterDoadorId(cliente, selecao, novo);

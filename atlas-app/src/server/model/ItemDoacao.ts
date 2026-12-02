@@ -38,6 +38,11 @@ export class ItemDoacao {
     return this.dataValidade;
   }
 
+  /** A validade como foi digitada (dd/mm/aaaa); '' quando não foi informada. */
+  getTextoValidade(): string {
+    return this.textoValidade;
+  }
+
   /** RF_F3 fluxos 5.1 (produto), 5.2 (quantidade) e 5.3 (data de validade). */
   validar(dataRecebimento: Date): ErrosDeCampo {
     const erros: ErrosDeCampo = {};
