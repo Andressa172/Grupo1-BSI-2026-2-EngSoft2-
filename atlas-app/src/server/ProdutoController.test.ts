@@ -9,7 +9,7 @@ import { ErroNaoEncontrado, ErroRegraDeNegocio, ErroValidacao } from './erros';
 // ------------------------------------------------------------------------------
 // Dublês: sem banco de verdade.
 // - Database.getInstancia devolve uma conexão falsa (só para conferir quem a usa).
-// - ProdutoDAO vira uma versão em memória; o Model dá `new ProdutoDAO()` e passa a conexão em cada método; o DAO devolve registros simples e o Model monta o Produto.
+// - ProdutoDAO vira uma versão em memória; o Model dá `new ProdutoDAO(conexao)`; o DAO devolve registros simples e o Model monta o Produto.
 // ------------------------------------------------------------------------------
 
 const banco = vi.hoisted(() => ({
@@ -27,9 +27,13 @@ vi.mock('./db/Database', () => ({
 
 vi.mock('./dao/ProdutoDAO', () => ({
   ProdutoDAO: class {
-    // a conexão chega como 1º parâmetro de cada método; o dublê só anota qual foi usada
-    private usar(conexao: unknown) {
-      banco.conexoesUsadas.push(conexao);
+    // a conexão chega pelo construtor; o dublê só anota qual foi usada
+    private readonly conexao: unknown;
+    constructor(conexao: unknown) {
+      this.conexao = conexao;
+    }
+    private usar() {
+      banco.conexoesUsadas.push(this.conexao);
     }
     private lista() {
       return banco.produtos as ProdutoRegistro[];
@@ -46,8 +50,8 @@ vi.mock('./dao/ProdutoDAO', () => ({
         numeroLote: dados.numeroLote,
       };
     }
-    async consultar(conexao: unknown, filtro: FiltroProduto) {
-      this.usar(conexao);
+    async consultar(filtro: FiltroProduto) {
+      this.usar();
       return this.lista().filter(
         (p) =>
           (!filtro.getNome() || p.nome.toLowerCase().includes(filtro.getNome().toLowerCase())) &&
@@ -55,30 +59,30 @@ vi.mock('./dao/ProdutoDAO', () => ({
           (filtro.getValidade() !== 'SEM_VALIDADE' || p.dataValidade === null)
       );
     }
-    async buscarPorId(conexao: unknown, id: number) {
-      this.usar(conexao);
+    async buscarPorId(id: number) {
+      this.usar();
       return this.lista().find((p) => p.id === id) ?? null;
     }
-    async existeComNome(conexao: unknown, nome: string, idIgnorado?: number) {
-      this.usar(conexao);
+    async existeComNome(nome: string, idIgnorado?: number) {
+      this.usar();
       return this.lista().some((p) => p.id !== idIgnorado && p.nome.toLowerCase() === nome.toLowerCase());
     }
-    async inserir(conexao: unknown, dados: ProdutoDados) {
-      this.usar(conexao);
+    async inserir(dados: ProdutoDados) {
+      this.usar();
       const registro = this.paraRegistro(dados, banco.proximoId++);
       banco.produtos.push(registro);
       return registro;
     }
-    async atualizar(conexao: unknown, dados: ProdutoDados) {
-      this.usar(conexao);
+    async atualizar(dados: ProdutoDados) {
+      this.usar();
       const indice = this.lista().findIndex((p) => p.id === dados.id);
       if (indice === -1) return null;
       const registro = this.paraRegistro(dados, dados.id!, this.lista()[indice].quantidadeEstoque);
       banco.produtos[indice] = registro;
       return registro;
     }
-    async excluir(conexao: unknown, id: number) {
-      this.usar(conexao);
+    async excluir(id: number) {
+      this.usar();
       // imita o banco recusando a exclusão de produto que já tem movimentação
       if (banco.idsComMovimentacao.includes(id)) {
         throw new ErroRegraDeNegocio('Este produto já foi usado no sistema e não pode ser excluído.');
