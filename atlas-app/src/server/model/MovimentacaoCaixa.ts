@@ -1,7 +1,8 @@
 // Model - MovimentacaoCaixa (RF_F6)
+// Guarda a movimentação, valida e persiste criando o CaixaDAO com a conexão do Controller.
 import { ErroValidacao } from '../erros';
 import type { ExecutorSQL } from '../dao/tipos';
-import { CaixaDAO } from '../dao/CaixaDAO';
+import { CaixaDAO, type MovimentacaoCaixaRegistro } from '../dao/CaixaDAO';
 
 export type TipoMovimentacaoCaixa = 'ENTRADA' | 'SAIDA';
 export type FormaPagamentoCaixa = 'FISICO' | 'DIGITAL';
@@ -30,7 +31,8 @@ export class MovimentacaoCaixa {
     this.caixaId = atributos.caixaId;
     this.tipo = atributos.tipo;
     this.formaPag = atributos.formaPag;
-    this.valor = typeof atributos.valor === 'number' ? atributos.valor : Number(atributos.valor);
+    const valorBruto = typeof atributos.valor === 'number' ? atributos.valor : Number(atributos.valor);
+    this.valor = Number.isFinite(valorBruto) ? Math.round(valorBruto * 100) / 100 : NaN;
     this.origem = atributos.origem?.trim() || 'Movimentação de caixa';
     this.data = atributos.data;
   }
@@ -89,12 +91,17 @@ export class MovimentacaoCaixa {
   async inserir(conexao: ExecutorSQL): Promise<MovimentacaoCaixa> {
     const { caixaId, tipo, formaPag, valor, origem } = this.paraLinhaDeDados();
     const salva = await new CaixaDAO(conexao).inserirMovimentacao({ caixaId, tipo, formaPag, valor, origem });
-    return new MovimentacaoCaixa(salva);
+    return MovimentacaoCaixa.doRegistro(salva);
   }
 
   static async listarPorCaixa(conexao: ExecutorSQL, caixaId: number): Promise<MovimentacaoCaixa[]> {
     const registros = await new CaixaDAO(conexao).listarMovimentacoesPorCaixa(caixaId);
-    return registros.map((registro) => new MovimentacaoCaixa(registro));
+    return registros.map((registro) => MovimentacaoCaixa.doRegistro(registro));
+  }
+
+  // o DAO devolve registros simples; o Model é quem monta a MovimentacaoCaixa
+  private static doRegistro(registro: MovimentacaoCaixaRegistro): MovimentacaoCaixa {
+    return new MovimentacaoCaixa(registro);
   }
 
   paraLinhaDeDados() {

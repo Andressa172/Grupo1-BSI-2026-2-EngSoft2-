@@ -1,4 +1,9 @@
 // Control - ParametrizarOrganizacaoController (RF_Parametrizacao)
+//
+// - Não se auto-instancia: quem usa o Controller (a rota) cria com `new`.
+// - Façade: a View (via rota /api/organizacao) só conhece estes métodos.
+// - Abre e mantém a conexão com o banco (Database, Singleton), cria o Model Organizacao
+//   e decide quando validar e persistir. Quem cria o OrganizacaoDAO é o Model.
 import { Database } from './db/Database';
 import { Organizacao } from './model/Organizacao';
 

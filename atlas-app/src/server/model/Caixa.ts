@@ -1,8 +1,10 @@
 // Model - Caixa (RF_F4, RF_F5, RF_F6)
+// Guarda os dados do caixa, valida abertura/saldos e persiste criando o CaixaDAO
+// com a conexão que recebe do Controller. Não instancia outros Models.
 import { ErroValidacao } from '../erros';
 import type { ExecutorSQL } from '../dao/tipos';
 import { CaixaDAO, type CaixaRegistro } from '../dao/CaixaDAO';
-import { MovimentacaoCaixa } from './MovimentacaoCaixa';
+import type { MovimentacaoCaixa } from './MovimentacaoCaixa';
 
 export type StatusCaixa = 'ABERTO' | 'FECHADO';
 
@@ -126,12 +128,6 @@ export class Caixa {
     return fechado ? Caixa.doRegistro(fechado) : null;
   }
 
-  async listarMovimentacoes(conexao: ExecutorSQL): Promise<MovimentacaoCaixa[]> {
-    if (this.id === undefined) return [];
-    const registros = await new CaixaDAO(conexao).listarMovimentacoesPorCaixa(this.id);
-    return registros.map((registro) => new MovimentacaoCaixa(registro));
-  }
-
   // o DAO devolve registros simples; o Model é quem monta o Caixa
   private static doRegistro(registro: CaixaRegistro): Caixa {
     return new Caixa(registro);
@@ -153,7 +149,7 @@ export class Caixa {
    * Calcula os saldos esperados (físico e digital) somando os saldos de abertura
    * com todas as movimentações registradas no caixa.
    */
-  calcularSaldosEsperados(movimentacoes: MovimentacaoCaixa[]): { fisico: number; digital: number } {
+  calcularSaldosEsperados(movimentacoes: readonly MovimentacaoCaixa[]): { fisico: number; digital: number } {
     let fisicoCentavos = paraCentavos(this.saldoFisicoAbertura);
     let digitalCentavos = paraCentavos(this.saldoDigitalAbertura);
 
