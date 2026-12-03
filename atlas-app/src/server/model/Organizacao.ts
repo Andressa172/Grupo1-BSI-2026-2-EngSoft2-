@@ -1,3 +1,6 @@
+// Model - Organizacao (RF_Parametrizacao)
+// Guarda os dados da organização, valida tudo e persiste criando o OrganizacaoDAO
+// com a conexão que recebe do Controller.
 import { validarCNPJ } from '@/lib/cnpj';
 import { ErroValidacao } from '../erros';
 import type { ExecutorSQL } from '../dao/tipos';
@@ -14,13 +17,13 @@ export interface OrganizacaoAtributos {
 }
 
 export class Organizacao {
-  private id?: number;
-  private nomeFantasia: string;
-  private cnpj: string | null;
-  private endereco: string | null;
-  private telefone: string | null;
-  private email: string | null;
-  private caminhoLogo: string | null;
+  private readonly id?: number;
+  private readonly nomeFantasia: string;
+  private readonly cnpj: string | null;
+  private readonly endereco: string | null;
+  private readonly telefone: string | null;
+  private readonly email: string | null;
+  private readonly caminhoLogo: string | null;
 
   constructor(atributos: OrganizacaoAtributos) {
     this.id = atributos.id ?? 1;

@@ -1,4 +1,10 @@
 // Control - CaixaController (RF_F4 Abrir Caixa, RF_F5 Fechar Caixa, RF_F6 Atualizar Caixa)
+//
+// - Não se auto-instancia: quem usa o Controller (a rota) cria com `new`.
+// - Façade: a View (via rotas /api/caixa/*) só conhece estes métodos.
+// - Abre e mantém a conexão com o banco (Database, Singleton), cria os Models (Caixa,
+//   MovimentacaoCaixa), decide quando validar e persistir e controla a transação.
+//   Quem cria o CaixaDAO é o Model; nenhum Controller chama outro Controller.
 import { Database } from './db/Database';
 import type { ExecutorSQL } from './dao/tipos';
 import { Caixa, deCentavos, paraCentavos, parseSaldoValido } from './model/Caixa';
@@ -14,7 +20,6 @@ import {
   ErroDivergenciaCaixa,
   ErroNaoEncontrado,
   ErroRegraDeNegocio,
-  ErroValidacao,
 } from './erros';
 
 export interface DadosAbrirCaixa {
@@ -78,7 +83,7 @@ export class CaixaController {
         throw new ErroNaoEncontrado('Não há nenhum caixa aberto para fechar.');
       }
 
-      const movimentacoes = await caixaAberto.listarMovimentacoes(tx);
+      const movimentacoes = await MovimentacaoCaixa.listarPorCaixa(tx, caixaAberto.getId()!);
       const esperados = caixaAberto.calcularSaldosEsperados(movimentacoes);
 
       const diferencaFisico = deCentavos(paraCentavos(saldoFisicoFinal) - paraCentavos(esperados.fisico));
@@ -134,22 +139,17 @@ export class CaixaController {
         throw new ErroCaixaFechado('Não é possível registrar movimentação: o caixa está fechado.');
       }
 
-      const valorNumero = typeof dados.valor === 'number' ? dados.valor : Number(dados.valor);
-      if (!Number.isFinite(valorNumero) || valorNumero <= 0) {
-        throw new ErroValidacao('O valor da movimentação deve ser maior que zero.');
-      }
-
       const movimentacao = new MovimentacaoCaixa({
         caixaId: caixaAberto.getId()!,
         tipo: dados.tipoMovimentacao,
         formaPag: dados.formaPag,
-        valor: deCentavos(paraCentavos(valorNumero)),
+        valor: dados.valor,
         origem: dados.origem,
       });
       movimentacao.validar();
 
       if (movimentacao.getTipo() === 'SAIDA') {
-        const movimentacoes = await caixaAberto.listarMovimentacoes(executor);
+        const movimentacoes = await MovimentacaoCaixa.listarPorCaixa(executor, caixaAberto.getId()!);
         const saldos = caixaAberto.calcularSaldosEsperados(movimentacoes);
         const saldoDisponivel =
           movimentacao.getFormaPag() === 'FISICO' ? saldos.fisico : saldos.digital;
@@ -193,7 +193,7 @@ export class CaixaController {
       };
     }
 
-    const movimentacoes = await caixaAberto.listarMovimentacoes(this.conexao);
+    const movimentacoes = await MovimentacaoCaixa.listarPorCaixa(this.conexao, caixaAberto.getId()!);
     const saldosAtuais = caixaAberto.calcularSaldosEsperados(movimentacoes);
 
     return {
