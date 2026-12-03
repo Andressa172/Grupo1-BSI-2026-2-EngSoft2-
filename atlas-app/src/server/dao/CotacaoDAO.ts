@@ -163,7 +163,7 @@ export class CotacaoDAO {
           SET descricao = $1,
               data_abertura = $2::date,
               data_limite = $3::date
-        WHERE id = $4
+        WHERE id = $4 AND status <> 'APROVADA'
       RETURNING id`,
       [descricao, dataAberturaIso, dataLimiteIso, idCotacao]
     );

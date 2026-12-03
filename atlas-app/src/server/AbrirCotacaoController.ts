@@ -98,7 +98,7 @@ export class AbrirCotacaoController {
 
   /**
    * RF_F7 (Alterar cotação): permite ao Secretário alterar descrição, datas e itens
-   * de uma cotação já enviada.
+   * de uma cotação já enviada, desde que ainda não tenha sido aprovada.
    */
   async alterar(id: unknown, dados: unknown): Promise<CotacaoRegistro> {
     const idValido = validarIdCotacao(id);
@@ -130,8 +130,14 @@ export class AbrirCotacaoController {
       if (!existente) {
         throw new ErroNaoEncontrado('Cotação não encontrada.');
       }
+      if (existente.status === 'APROVADA') {
+        throw new ErroRegraDeNegocio('Não é permitido alterar uma cotação que já foi aprovada.');
+      }
 
-      await cotacao.atualizarCabecalho(idValido, tx);
+      const atualizou = await cotacao.atualizarCabecalho(idValido, tx);
+      if (!atualizou) {
+        throw new ErroRegraDeNegocio('Não foi possível alterar a cotação.');
+      }
       await cotacao.removerItens(idValido, tx);
 
       for (const [indice, item] of cotacao.getItens().entries()) {
