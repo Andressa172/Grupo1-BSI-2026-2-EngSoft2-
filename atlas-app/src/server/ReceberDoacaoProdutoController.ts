@@ -22,7 +22,7 @@ import { Doador } from './model/Doador';
 import { FiltroDoador } from './model/FiltroDoador';
 import { Produto } from './model/Produto';
 import { MovimentacaoEstoque } from './model/MovimentacaoEstoque';
-import { ErroValidacao, type ErrosDeCampo } from './erros';
+import { ErroNaoEncontrado, ErroRegraDeNegocio, ErroValidacao, type ErrosDeCampo } from './erros';
 
 const MENSAGEM_CAMPOS_INVALIDOS = 'Corrija os campos destacados.';
 
@@ -122,6 +122,43 @@ export class ReceberDoacaoProdutoController {
       }
     });
     return doacao;
+  }
+
+  /**
+   * Excluir uma doação cadastrada errada (produto ou validade errados). Na mesma transação: estorna do
+   * estoque o que a doação somou (uma SAÍDA por item, com a origem "Estorno...") e apaga a doação.
+   * Se parte do estoque já foi usada (cardápio, evento...), recusa e nada muda.
+   */
+  async excluir(idRecebido: unknown): Promise<void> {
+    const id = Number(idRecebido);
+    if (!Number.isInteger(id) || id <= 0) throw new ErroNaoEncontrado('Doação de produto não encontrada.');
+
+    await this.conexao.comTransacao(async (cliente) => {
+      const itens = await DoacaoProduto.buscarItensParaExcluir(cliente, id);
+      if (itens.length === 0) throw new ErroNaoEncontrado('Doação de produto não encontrada.');
+
+      for (const item of itens) {
+        const produto = new Produto({ id: item.produtoId, nome: '', categoria: '', unidadeMedida: '' });
+        if (!(await produto.carregarParaAtualizarEstoque(cliente))) {
+          throw new ErroNaoEncontrado('Produto da doação não encontrado.');
+        }
+        const movimentacao = new MovimentacaoEstoque({
+          produtoId: item.produtoId,
+          tipo: 'SAIDA',
+          quantidade: item.quantidade,
+          origem: `Estorno da doação de produto #${id}`,
+        });
+        if (!produto.atualizQuantidade(movimentacao.getQuantidade(), 'SAIDA')) {
+          throw new ErroRegraDeNegocio(
+            `Não é possível excluir: parte de "${produto.getNome()}" já foi usada (estoque atual ${produto.getQuantidadeEstoque()}, a doação deu entrada de ${item.quantidade}).`
+          );
+        }
+        await produto.salvarEstoque(cliente);
+        await movimentacao.registrar(cliente);
+      }
+
+      await DoacaoProduto.excluir(cliente, id);
+    });
   }
 
   /**

@@ -28,6 +28,12 @@ interface LinhaConsulta {
   data_validade: string | null;
 }
 
+// o que a doação somou ao estoque, por produto (para o estorno quando ela é excluída)
+export interface ItemParaEstorno {
+  produtoId: number;
+  quantidade: number;
+}
+
 export class DoacaoProdutoDAO {
   // A conexão chega pelo construtor (quem cria o DAO é o Model, com a conexão que recebeu do Controller).
   // ExecutorSQL é só o NOME de um tipo (poderia se chamar Conexao; o nome é estético): está definido em
@@ -49,6 +55,29 @@ export class DoacaoProdutoDAO {
       'INSERT INTO item_doacao (doacao_produto_id, produto_id, quantidade, data_validade) VALUES ($1, $2, $3, $4)',
       [doacaoId, produtoId, quantidade, dataValidadeIso]
     );
+  }
+
+  /**
+   * Trava a doação até o fim da transação (duas exclusões ao mesmo tempo não estornam duas vezes)
+   * e devolve os itens dela. Lista vazia = a doação não existe.
+   */
+  async buscarItensParaExcluir(doacaoId: number): Promise<ItemParaEstorno[]> {
+    const resultado = await this.executor.query<{ produto_id: number; quantidade: number }>(
+      `SELECT i.produto_id, i.quantidade
+         FROM item_doacao i
+         JOIN doacao_produto d ON d.id = i.doacao_produto_id
+        WHERE d.id = $1
+        ORDER BY i.produto_id, i.id
+          FOR UPDATE OF d`,
+      [doacaoId]
+    );
+    return resultado.rows.map((linha) => ({ produtoId: Number(linha.produto_id), quantidade: Number(linha.quantidade) }));
+  }
+
+  /** Exclui a doação; os itens saem junto (ON DELETE CASCADE). false = não existe. */
+  async excluirDoacao(doacaoId: number): Promise<boolean> {
+    const resultado = await this.executor.query('DELETE FROM doacao_produto WHERE id = $1', [doacaoId]);
+    return (resultado.rowCount ?? 0) > 0;
   }
 
   // filtros (doador e período) se combinam com AND; filtro vazio traz todas as doações

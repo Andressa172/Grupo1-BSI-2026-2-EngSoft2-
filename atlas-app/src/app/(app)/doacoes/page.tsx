@@ -10,7 +10,7 @@
 import { useEffect, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Field, Input, Select, Modal, Table, THead, EmptyRow } from '@/components/app/ui';
+import { Field, Input, Select, Modal, Table, THead, EmptyRow, IconAction, RowActions } from '@/components/app/ui';
 import { dataHojeBR, mascaraCpfCnpj, mascaraMoeda, mascaraTelefone } from '@/view/mascaras';
 import { CampoData } from '@/view/CampoData';
 
@@ -66,7 +66,12 @@ function MensagemErro({ texto }: { texto?: string }) {
 }
 const destaque = (erro?: string) => (erro ? 'border-primary!' : '');
 
-const COLUNAS_PRODUTO = [{ label: 'Data', className: 'hidden sm:table-cell' }, 'Doador', 'Itens'];
+const COLUNAS_PRODUTO = [
+  { label: 'Data', className: 'hidden sm:table-cell' },
+  'Doador',
+  'Itens',
+  { label: 'Ações', className: 'text-right', srOnly: true },
+];
 const COLUNAS_DINHEIRO = [
   { label: 'Data', className: 'hidden sm:table-cell' },
   'Doador',
@@ -154,6 +159,25 @@ export default function DoacoesPage() {
     }
   }
 
+  async function confirmarExclusao() {
+    if (!excluindo || removendo) return;
+    setRemovendo(true);
+    try {
+      const resposta = await fetch(`/api/doacoes/produto/${excluindo.id}`, { method: 'DELETE' });
+      if (!resposta.ok) {
+        // ex.: parte do estoque que a doação somou já foi usada, então não dá para estornar
+        setErroExclusao((await lerErros(resposta)).geral ?? 'Não foi possível excluir a doação.');
+        return;
+      }
+      setExcluindo(null);
+      setRecarregar((n) => n + 1);
+    } catch {
+      setErroExclusao('Não foi possível excluir. Verifique a conexão e tente de novo.');
+    } finally {
+      setRemovendo(false);
+    }
+  }
+
   function limparFiltro() {
     setFiltro(filtroVazio);
     setFiltroAplicado(filtroVazio);
@@ -161,6 +185,11 @@ export default function DoacoesPage() {
   }
 
   const [tab, setTab] = useState<'produto' | 'dinheiro'>('produto');
+
+  // exclusão de doação de produto cadastrada errada (com confirmação)
+  const [excluindo, setExcluindo] = useState<DoacaoProdutoApi | null>(null);
+  const [erroExclusao, setErroExclusao] = useState('');
+  const [removendo, setRemovendo] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [erros, setErros] = useState<Record<string, string>>({});
 
@@ -315,6 +344,20 @@ export default function DoacoesPage() {
                       ))}
                     </ul>
                   </td>
+                  <td className="px-2 py-2 sm:px-4">
+                    <RowActions>
+                      <IconAction
+                        label={`Excluir doação de ${d.doador} em ${formatDate(d.data)}`}
+                        danger
+                        onClick={() => {
+                          setErroExclusao('');
+                          setExcluindo(d);
+                        }}
+                      >
+                        <Trash2 size={16} />
+                      </IconAction>
+                    </RowActions>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -337,6 +380,31 @@ export default function DoacoesPage() {
             </tbody>
           </Table>
       )}
+
+      {/* Confirmação de exclusão da doação de produto */}
+      <Modal open={excluindo !== null} title="Excluir doação de produto" onClose={() => setExcluindo(null)}>
+        <p className="text-sm text-foreground/70">
+          Excluir a doação de <strong className="font-medium text-foreground">{excluindo?.doador}</strong> de{' '}
+          {excluindo ? formatDate(excluindo.data) : ''}? O que ela somou ao estoque será estornado. Essa ação não pode ser
+          desfeita.
+        </p>
+        <ul className="mt-3 space-y-1 text-sm text-foreground/70">
+          {excluindo?.itens.map((i, idx) => (
+            <li key={idx}>
+              {i.produto} — {i.quantidade}
+            </li>
+          ))}
+        </ul>
+        {erroExclusao && <span className="mt-3 block text-xs text-primary">{erroExclusao}</span>}
+        <div className="mt-8 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <Button variant="ghost" size="md" onClick={() => setExcluindo(null)}>
+            Cancelar
+          </Button>
+          <Button variant="danger" size="md" onClick={confirmarExclusao} isLoading={removendo}>
+            Excluir
+          </Button>
+        </div>
+      </Modal>
 
       <Modal open={modalOpen} title="Registrar doação" onClose={() => setModalOpen(false)}>
         <div role="tablist" aria-label="Tipo de doação" className="inline-flex items-center gap-1 rounded-full bg-border-line/10 p-1 w-fit mb-5">
