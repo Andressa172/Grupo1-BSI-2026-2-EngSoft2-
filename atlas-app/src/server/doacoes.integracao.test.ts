@@ -6,6 +6,7 @@ import { prepararBancoDeTeste, TEM_BANCO_DE_TESTE } from './test-utils/bancoDeTe
 type Rotas = {
   produto: typeof import('../app/api/doacoes/produto/route');
   dinheiro: typeof import('../app/api/doacoes/dinheiro/route');
+  produtoPorId: typeof import('../app/api/doacoes/produto/[id]/route');
 };
 let rotas: Rotas;
 let limpar: () => Promise<void>;
@@ -13,6 +14,9 @@ let limpar: () => Promise<void>;
 const json = (corpo: unknown) => new Request('http://x', { method: 'POST', body: JSON.stringify(corpo) });
 const crua = (texto: string) => new Request('http://x', { method: 'POST', body: texto });
 const get = (rota: { GET: (r: Request) => Promise<Response> }, qs = '') => rota.GET(new Request(`http://x/api${qs}`));
+
+const excluirDoacao = (id: number | string) =>
+  rotas.produtoPorId.DELETE(new Request('http://x', { method: 'DELETE' }), { params: Promise.resolve({ id: String(id) }) });
 
 async function sql<T extends Record<string, unknown>>(texto: string, p: unknown[] = []): Promise<T[]> {
   const { Database } = await import('./db/Database');
@@ -50,6 +54,7 @@ describe.skipIf(!TEM_BANCO_DE_TESTE)('Doações - integração (PostgreSQL)', ()
     rotas = {
       produto: await import('../app/api/doacoes/produto/route'),
       dinheiro: await import('../app/api/doacoes/dinheiro/route'),
+      produtoPorId: await import('../app/api/doacoes/produto/[id]/route'),
     };
     arroz = (await sql<{ id: number }>("INSERT INTO produto (nome,categoria,unidade_medida,quantidade_estoque) VALUES ('Arroz','Alimento','kg',10) RETURNING id"))[0].id;
     feijao = (await sql<{ id: number }>("INSERT INTO produto (nome,categoria,unidade_medida) VALUES ('Feijão','Alimento','kg') RETURNING id"))[0].id;
@@ -250,6 +255,72 @@ describe.skipIf(!TEM_BANCO_DE_TESTE)('Doações - integração (PostgreSQL)', ()
         banco.comTransacao = original;
         silencio.mockRestore();
       }
+    });
+  });
+
+  describe('RF_F3 - excluir doação de produto cadastrada errada', () => {
+    const doar = async (itens: unknown[]) => {
+      const r = await rotas.produto.POST(json({ doador: { tipo: 'anonimo' }, dataRecebimento: hoje(), itens }));
+      expect(r.status).toBe(201);
+      return (await r.json()).id as number;
+    };
+
+    it('exclui a doação, estorna o estoque e registra a saída de estorno', async () => {
+      const antes = await estoque(arroz);
+      const doacoes = await contar('doacao_produto');
+      const id = await doar([{ produtoId: arroz, quantidade: 7, dataValidade: '01/01/2999' }]);
+      expect(await estoque(arroz)).toBe(antes + 7);
+
+      const r = await excluirDoacao(id);
+      expect(r.status).toBe(200);
+      expect(await estoque(arroz)).toBe(antes);
+      expect(await contar('doacao_produto')).toBe(doacoes);
+      expect(await sql('SELECT 1 FROM item_doacao WHERE doacao_produto_id = $1', [id])).toHaveLength(0);
+      const estorno = await sql<{ tipo: string; quantidade: number }>('SELECT tipo, quantidade FROM movimentacao_estoque WHERE origem = $1', [
+        `Estorno da doação de produto #${id}`,
+      ]);
+      expect(estorno).toEqual([{ tipo: 'SAIDA', quantidade: 7 }]);
+    });
+
+    it('doação com vários itens: estorna todos', async () => {
+      const [a, f] = [await estoque(arroz), await estoque(feijao)];
+      const id = await doar([{ produtoId: arroz, quantidade: 4 }, { produtoId: feijao, quantidade: 3 }]);
+      expect((await excluirDoacao(id)).status).toBe(200);
+      expect(await estoque(arroz)).toBe(a);
+      expect(await estoque(feijao)).toBe(f);
+    });
+
+    it('parte do estoque já foi usada: recusa (400) e nada muda, nem os outros itens', async () => {
+      const [a, f] = [await estoque(arroz), await estoque(feijao)];
+      const id = await doar([{ produtoId: arroz, quantidade: 4 }, { produtoId: feijao, quantidade: 3 }]);
+      await sql('UPDATE produto SET quantidade_estoque = 0 WHERE id = $1', [feijao]); // o feijão foi usado
+
+      const r = await excluirDoacao(id);
+      expect(r.status).toBe(400);
+      expect((await r.json()).erro).toMatch(/já foi usada/);
+      expect(await estoque(arroz)).toBe(a + 4); // o estorno do arroz foi desfeito junto
+      expect(await sql('SELECT 1 FROM doacao_produto WHERE id = $1', [id])).toHaveLength(1);
+
+      // arruma o estoque e exclui de verdade, para não deixar sobra para os outros testes
+      await sql('UPDATE produto SET quantidade_estoque = $1 WHERE id = $2', [f + 3, feijao]);
+      expect((await excluirDoacao(id)).status).toBe(200);
+      expect(await estoque(arroz)).toBe(a);
+      expect(await estoque(feijao)).toBe(f);
+    });
+
+    it('doação que não existe ou id inválido → 404, nunca 500', async () => {
+      for (const id of [999999, 'abc', '-1', '0', '1e3', "1; DROP TABLE doacao_produto"]) {
+        expect((await excluirDoacao(id)).status, String(id)).toBe(404);
+      }
+      expect(await contar('doacao_produto')).toBeGreaterThan(0); // tabela continua lá
+    });
+
+    it('excluir a mesma doação duas vezes ao mesmo tempo estorna uma vez só', async () => {
+      const antes = await estoque(arroz);
+      const id = await doar([{ produtoId: arroz, quantidade: 5 }]);
+      const respostas = await Promise.all([excluirDoacao(id), excluirDoacao(id)]);
+      expect(respostas.map((r) => r.status).sort()).toEqual([200, 404]);
+      expect(await estoque(arroz)).toBe(antes);
     });
   });
 

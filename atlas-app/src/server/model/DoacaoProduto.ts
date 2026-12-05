@@ -3,13 +3,13 @@
 // com a conexão que recebe do Controller (dentro de uma transação).
 import type { ErrosDeCampo } from '../erros';
 import type { ExecutorSQL } from '../dao/tipos';
-import { DoacaoProdutoDAO, type DoacaoProdutoRegistro } from '../dao/DoacaoProdutoDAO';
+import { DoacaoProdutoDAO, type DoacaoProdutoRegistro, type ItemParaEstorno } from '../dao/DoacaoProdutoDAO';
 import type { FiltroDoacao } from './FiltroDoacao';
 import type { ItemDoacao } from './ItemDoacao';
 import { dataValida, hoje, paraIso, parseData } from './datasBR';
 
 export type { FiltroDoacaoAtributos } from './FiltroDoacao';
-export type { DoacaoProdutoRegistro } from '../dao/DoacaoProdutoDAO';
+export type { DoacaoProdutoRegistro, ItemParaEstorno } from '../dao/DoacaoProdutoDAO';
 
 export interface DoacaoProdutoAtributos {
   dataRecebimento: string; // dd/mm/aaaa
@@ -84,6 +84,16 @@ export class DoacaoProduto {
       item.getQuantidade(),
       validade ? paraIso(validade) : null
     );
+  }
+
+  // exclusão (doação cadastrada errada): primeiro os itens, para o Controller estornar o estoque...
+  static async buscarItensParaExcluir(conexao: ExecutorSQL, id: number): Promise<ItemParaEstorno[]> {
+    return new DoacaoProdutoDAO(conexao).buscarItensParaExcluir(id);
+  }
+
+  // ...e depois apaga a doação (e os itens dela)
+  static async excluir(conexao: ExecutorSQL, id: number): Promise<boolean> {
+    return new DoacaoProdutoDAO(conexao).excluirDoacao(id);
   }
 
   static async consultar(conexao: ExecutorSQL, filtro: FiltroDoacao): Promise<DoacaoProdutoRegistro[]> {
