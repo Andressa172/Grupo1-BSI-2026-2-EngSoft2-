@@ -16,6 +16,16 @@ describe('Compra - validação (passos 1 a 5 e fluxos 1.1, 2.1, 3.1, 4.1, 5.1)',
     expect(compra().validar()).toEqual({});
   });
 
+  it('item duplicado: o mesmo produto não pode entrar duas vezes na compra', () => {
+    const erros = compra({ itens: [item(), item({ produtoId: 2 }), item({ quantidade: '5' })] }).validar();
+    expect(Object.keys(erros)).toEqual(['item.2.produto']);
+    expect(erros['item.2.produto']).toMatch(/já foi adicionado/);
+    // mesmo produto com outra validade também é duplicado (o estoque guarda uma validade por produto)
+    expect(compra({ itens: [item({ dataValidade: '01/01/2099' }), item({ dataValidade: '02/02/2099' })] }).validar()).toHaveProperty('item.1.produto');
+    // produtos diferentes: ok
+    expect(compra({ itens: [item(), item({ produtoId: 2 })] }).validar()).toEqual({});
+  });
+
   it('1.1 dados gerais incompletos ou inválidos', () => {
     const erros = new Compra({ numeroNF: '', dataCompra: '', fornecedor: ' ', itens: [item()] }).validar();
     expect(Object.keys(erros).sort()).toEqual(['dataCompra', 'fornecedor', 'numeroNF']);
@@ -70,7 +80,7 @@ describe('Compra - validação (passos 1 a 5 e fluxos 1.1, 2.1, 3.1, 4.1, 5.1)',
   });
 
   it('total acima do que o banco guarda (NUMERIC 12,2) é recusado', () => {
-    const itens = Array.from({ length: 100 }, () => item({ quantidade: '1000000', valorUnitario: '1.000.000,00' }));
+    const itens = Array.from({ length: 100 }, (_, i) => item({ produtoId: i + 1, quantidade: '1000000', valorUnitario: '1.000.000,00' }));
     expect(compra({ itens }).validar()).toHaveProperty('itens');
   });
 });

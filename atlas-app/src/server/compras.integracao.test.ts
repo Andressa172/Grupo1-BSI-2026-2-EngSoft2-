@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { prepararBancoDeTeste, TEM_BANCO_DE_TESTE } from './test-utils/bancoDeTeste';
 
 let rota: typeof import('../app/api/compras/route');
+let rotaId: typeof import('../app/api/compras/[id]/route');
 let limpar: () => Promise<void>;
 
 // só o Gerente autenticado (cabeçalho x-usuario-id) lança e consulta compras; por padrão os testes usam um gerente
@@ -65,6 +66,7 @@ describe.skipIf(!TEM_BANCO_DE_TESTE)('Compras - integração (PostgreSQL)', () =
   beforeAll(async () => {
     ({ limpar } = await prepararBancoDeTeste());
     rota = await import('../app/api/compras/route');
+    rotaId = await import('../app/api/compras/[id]/route');
     gerenteId = await novoUsuario('GERENTE');
   });
   afterAll(async () => {
@@ -259,6 +261,83 @@ describe.skipIf(!TEM_BANCO_DE_TESTE)('Compras - integração (PostgreSQL)', () =
       }
       expect((await produto(p)).estoque).toBe(1);
       expect(await contagens()).toEqual(antes);
+    });
+  });
+
+  describe('RF_F2 - item duplicado', () => {
+    it('o mesmo produto em dois itens → 400 no campo do item e nada é gravado nem entra no estoque', async () => {
+      const arroz = await novoProduto('Arroz dup', 1);
+      const antes = await contagens();
+      const r = await post({
+        numeroNF: nf(),
+        dataCompra: hojeBR(),
+        fornecedor: 'Atacadão',
+        itens: [
+          { produtoId: arroz, quantidade: 2, valorUnitario: '5,00' },
+          { produtoId: String(arroz), quantidade: 3, valorUnitario: '6,00' },
+        ],
+      });
+      expect(r.status).toBe(400);
+      const corpo = (await r.json()) as { erros: Record<string, string> };
+      expect(corpo.erros['item.1.produto']).toMatch(/já foi adicionado/);
+      expect(await contagens()).toEqual(antes);
+      expect((await produto(arroz)).estoque).toBe(1);
+    });
+  });
+
+  describe('RF_F2 - excluir compra', () => {
+    const excluir = (id: number | string, usuarioId: number | null = gerenteId) =>
+      rotaId.DELETE(new Request(`http://x/api/compras/${id}`, { method: 'DELETE', headers: cabecalhos(usuarioId) }), {
+        params: Promise.resolve({ id: String(id) }),
+      });
+    const lancar = async (produtoId: number, quantidade: number) => {
+      const numeroNF = nf();
+      const r = await post({ numeroNF, dataCompra: hojeBR(), fornecedor: 'Atacadão', itens: [{ produtoId, quantidade, valorUnitario: '2,00' }] });
+      expect(r.status).toBe(201);
+      return { id: ((await r.json()) as { id: number }).id, numeroNF: numeroNF.toUpperCase() };
+    };
+
+    it('apaga a compra e os itens e estorna o estoque (SAÍDA com origem de estorno)', async () => {
+      const feijao = await novoProduto('Feijão exc', 4);
+      const { id, numeroNF } = await lancar(feijao, 10);
+      expect((await produto(feijao)).estoque).toBe(14);
+
+      const r = await excluir(id);
+      expect(r.status).toBe(200);
+      expect((await produto(feijao)).estoque).toBe(4);
+      expect(await sql('SELECT 1 FROM compra WHERE id=$1', [id])).toHaveLength(0);
+      expect(await sql('SELECT 1 FROM item_compra WHERE compra_id=$1', [id])).toHaveLength(0);
+      const [mov] = await sql<{ tipo: string; quantidade: number; origem: string }>(
+        'SELECT tipo, quantidade, origem FROM movimentacao_estoque WHERE produto_id=$1 ORDER BY id DESC LIMIT 1',
+        [feijao]
+      );
+      expect(mov).toEqual({ tipo: 'SAIDA', quantidade: 10, origem: `Estorno da compra #${id} - NF ${numeroNF}` });
+    });
+
+    it('estoque da compra já usado → 400 e nada muda', async () => {
+      const oleo = await novoProduto('Óleo exc');
+      const { id } = await lancar(oleo, 5);
+      await sql('UPDATE produto SET quantidade_estoque = 2 WHERE id=$1', [oleo]);
+      const antes = await contagens();
+      const r = await excluir(id);
+      expect(r.status).toBeGreaterThanOrEqual(400);
+      expect(r.status).toBeLessThan(500);
+      expect(await contagens()).toEqual(antes);
+      expect((await produto(oleo)).estoque).toBe(2);
+    });
+
+    it('compra inexistente ou id inválido → 404', async () => {
+      expect((await excluir(999999999)).status).toBe(404);
+      expect((await excluir('abc')).status).toBe(404);
+    });
+
+    it('só o Gerente exclui: sem login 401, outro perfil 403, e nada muda', async () => {
+      const sal = await novoProduto('Sal exc');
+      const { id } = await lancar(sal, 3);
+      expect((await excluir(id, null)).status).toBe(401);
+      expect((await excluir(id, await novoUsuario('FUNCIONARIO'))).status).toBe(403);
+      expect(await sql('SELECT 1 FROM compra WHERE id=$1', [id])).toHaveLength(1);
+      expect((await produto(sal)).estoque).toBe(3);
     });
   });
 

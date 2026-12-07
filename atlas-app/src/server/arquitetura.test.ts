@@ -423,12 +423,24 @@ describe.each(arquivosDe('app', (n) => /^(route\.ts|page\.tsx)$/.test(n)))('View
 describe('RF_F2 - ItemCompra persiste a si mesmo (slide 17: o SQL do item fica na entidade do item)', () => {
   const item = ler('server/model/ItemCompra.ts');
   const compra = ler('server/model/Compra.ts');
+  const controller = ler('server/LancarEntradaCompraController.ts');
   it('o ItemCompra cria o CompraDAO(conexao) e grava o próprio item', () => {
     expect(importa(item, /dao\/CompraDAO/)).toBe(true);
     expect(item).toMatch(/new\s+CompraDAO\(conexao\)\.inserirItem\(compraId,\s*this\)/);
   });
-  it('a Compra manda o item se gravar, sem chamar inserirItem do DAO', () => {
-    expect(compra).toMatch(/item\.incluir\(conexao,/);
+  it('o Controller instancia o ItemCompra e, no LOOP, manda cada item se gravar (item.incluir), sem acessar o DAO', () => {
+    expect(controller).toMatch(/new\s+ItemCompra\s*\(/);
+    expect(controller).toMatch(/item\.incluir\(cliente,/);
+    expect(controller).not.toMatch(/\.inserirItem\(/);
+    expect(importa(controller, /\/dao\/CompraDAO/)).toBe(false);
+  });
+  it('a Compra não instancia outros Models (Produto / MovimentacaoEstoque) nem chama inserirItem', () => {
+    expect(compra).not.toMatch(/new\s+(Produto|MovimentacaoEstoque)\s*\(/);
     expect(compra).not.toMatch(/\.inserirItem\(/);
+  });
+  it('a rota de excluir compra só conhece o Controller', () => {
+    const rota = ler('app/api/compras/[id]/route.ts');
+    expect(rota).toMatch(/new\s+LancarEntradaCompraController\s*\(\s*\)\.excluir\(/);
+    expect(importa(rota, /\/(model|dao|db)\//)).toBe(false);
   });
 });
