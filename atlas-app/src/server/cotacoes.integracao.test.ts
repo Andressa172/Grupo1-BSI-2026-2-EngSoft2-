@@ -26,6 +26,13 @@ const patch = (id: string | number, corpo: unknown) =>
     body: JSON.stringify(corpo),
   });
 
+const put = (id: string | number, corpo: unknown) =>
+  new Request(`http://x/api/cotacoes/${id}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(corpo),
+  });
+
 const ctx = (id: string | number) => ({ params: Promise.resolve({ id: String(id) }) });
 
 async function sql<T extends Record<string, unknown>>(texto: string, p: unknown[] = []): Promise<T[]> {
@@ -323,6 +330,18 @@ describe.skipIf(!TEM_BANCO_DE_TESTE)('Cotações (RF_F7 e RF_F8) - integração 
         ctx(aberta.id)
       );
       expect(rReavaliar.status).toBe(400);
+
+      // Secretário tentando alterar cotação já APROVADA -> 400
+      const rEditarAprovada = await rotas.porId.PUT(
+        put(aberta.id, {
+          descricao: 'Tentativa de editar aprovada',
+          dataAbertura: '2026-04-11',
+          abertaPor: secretarioId,
+          itens: [{ produtoId: arrozId, quantidadeDesejada: 99 }],
+        }),
+        ctx(aberta.id)
+      );
+      expect(rEditarAprovada.status).toBe(400);
     });
 
     it('fluxo alternativo 1.1: retorna 404 ao buscar ou avaliar cotação inexistente', async () => {

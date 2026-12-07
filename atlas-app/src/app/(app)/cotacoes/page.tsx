@@ -265,6 +265,7 @@ export default function CotacoesPage() {
   }
 
   function abrirModalEditarCotacao(cotacao: CotacaoView) {
+    if (cotacao.status === 'APROVADA') return;
     setDetalheAlvo(null);
     setEditandoCotacao(cotacao);
     setDescricao(cotacao.descricao);
@@ -621,6 +622,8 @@ export default function CotacoesPage() {
             cotacoes.map((c) => {
               const itensVisiveis = c.itens.slice(0, LIMITE_ITENS_TABELA);
               const itensRestantes = c.itens.length - itensVisiveis.length;
+              const podeAlterar = ehSecretario && c.status !== 'APROVADA';
+              const podeAvaliar = ehGerente && c.status === 'PENDENTE';
 
               return (
                 <tr
@@ -667,9 +670,9 @@ export default function CotacoesPage() {
                     )}
                   </td>
                   <td className="px-2 py-2 sm:px-4" onClick={(e) => e.stopPropagation()}>
-                    {(ehSecretario || (ehGerente && c.status === 'PENDENTE')) && (
+                    {(podeAlterar || podeAvaliar) && (
                       <RowActions>
-                        {ehSecretario && (
+                        {podeAlterar && (
                           <IconAction
                             label={`Alterar cotação #${c.id}: ${c.descricao}`}
                             onClick={() => abrirModalEditarCotacao(c)}
@@ -677,7 +680,7 @@ export default function CotacoesPage() {
                             <Pencil size={16} />
                           </IconAction>
                         )}
-                        {ehGerente && c.status === 'PENDENTE' && (
+                        {podeAvaliar && (
                           <IconAction
                             label={`Avaliar cotação #${c.id}: ${c.descricao}`}
                             onClick={() => abrirModalAvaliar(c)}
@@ -761,7 +764,7 @@ export default function CotacoesPage() {
               <Button type="button" variant="ghost" size="md" onClick={() => setDetalheAlvo(null)}>
                 Fechar
               </Button>
-              {ehSecretario && (
+              {ehSecretario && detalheAlvo.status !== 'APROVADA' && (
                 <Button
                   type="button"
                   variant="primary"
