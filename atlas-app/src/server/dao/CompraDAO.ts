@@ -21,6 +21,13 @@ export interface CompraRegistro {
   }[];
 }
 
+// o que a compra somou ao estoque, por item (para o estorno quando ela é excluída)
+export interface ItemCompraParaEstorno {
+  produtoId: number;
+  quantidade: number;
+  numeroNF: string;
+}
+
 interface LinhaConsulta {
   id: number;
   numero_nf: string;
@@ -65,6 +72,29 @@ export class CompraDAO {
        VALUES ($1, $2, $3, $4, $5)`,
       [compraId, item.getProdutoId(), item.getQuantidade(), item.getValorUnitario().toFixed(2), validade]
     );
+  }
+
+  /**
+   * Trava a compra até o fim da transação (FOR UPDATE) e devolve os itens dela.
+   * Lista vazia = a compra não existe.
+   */
+  async buscarItensParaExcluir(compraId: number): Promise<ItemCompraParaEstorno[]> {
+    const resultado = await this.executor.query<{ produto_id: number; quantidade: number; numero_nf: string }>(
+      `SELECT i.produto_id, i.quantidade, c.numero_nf
+         FROM item_compra i
+         JOIN compra c ON c.id = i.compra_id
+        WHERE c.id = $1
+        ORDER BY i.produto_id, i.id
+          FOR UPDATE OF c`,
+      [compraId]
+    );
+    return resultado.rows.map((l) => ({ produtoId: Number(l.produto_id), quantidade: Number(l.quantidade), numeroNF: l.numero_nf }));
+  }
+
+  /** Exclui a compra; os itens saem junto (ON DELETE CASCADE). false = não existe. */
+  async excluirCompra(compraId: number): Promise<boolean> {
+    const resultado = await this.executor.query('DELETE FROM compra WHERE id = $1', [compraId]);
+    return (resultado.rowCount ?? 0) > 0;
   }
 
   // filtros (nota fiscal, fornecedor e período) se combinam com AND; filtro vazio traz todas as compras

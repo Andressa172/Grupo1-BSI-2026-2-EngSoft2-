@@ -11,7 +11,7 @@
 import { useEffect, useState } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Field, Input, Select, Modal, Table, THead, EmptyRow } from '@/components/app/ui';
+import { Field, Input, Select, Modal, Table, THead, EmptyRow, IconAction, RowActions } from '@/components/app/ui';
 import { dataHojeBR, mascaraMoeda } from '@/view/mascaras';
 import { CampoData } from '@/view/CampoData';
 
@@ -105,6 +105,7 @@ const COLUNAS = [
   { label: 'Fornecedor', className: 'hidden md:table-cell' },
   'Itens',
   { label: 'Total', className: 'text-right' },
+  { label: 'Ações', className: 'text-right' },
 ];
 const COLUNAS_RESUMO = ['Produto', { label: 'Qtd.', className: 'text-right' }, { label: 'Unitário', className: 'text-right' }, { label: 'Total', className: 'text-right' }];
 
@@ -130,6 +131,11 @@ export default function ComprasPage() {
   const [dataCompra, setDataCompra] = useState('');
   const [fornecedor, setFornecedor] = useState('');
   const [itens, setItens] = useState<ItemForm[]>([itemVazio()]);
+
+  // exclusão de compra lançada errada (com confirmação); o servidor estorna o estoque
+  const [excluindo, setExcluindo] = useState<CompraApi | null>(null);
+  const [erroExclusao, setErroExclusao] = useState('');
+  const [removendo, setRemovendo] = useState(false);
 
   // lista de produtos do campo de seleção (carrega quando a tela abre)
   useEffect(() => {
@@ -183,6 +189,26 @@ export default function ComprasPage() {
     }
   }
 
+  async function confirmarExclusao() {
+    if (!excluindo || removendo) return;
+    setRemovendo(true);
+    try {
+      const resposta = await fetch(`/api/compras/${excluindo.id}`, { method: 'DELETE', headers: obterHeadersUsuario() });
+      if (!resposta.ok) {
+        // ex.: parte do estoque que a compra somou já foi usada, então não dá para estornar
+        setErroExclusao((await lerErros(resposta)).geral ?? 'Não foi possível excluir a compra.');
+        return;
+      }
+      setAviso(`Compra da NF ${excluindo.numeroNF} excluída. Estoque estornado.`);
+      setExcluindo(null);
+      setRecarregar((n) => n + 1);
+    } catch {
+      setErroExclusao('Não foi possível excluir. Verifique a conexão e tente de novo.');
+    } finally {
+      setRemovendo(false);
+    }
+  }
+
   function limparFiltro() {
     setFiltro(filtroVazio);
     setFiltroAplicado(filtroVazio);
@@ -218,8 +244,13 @@ export default function ComprasPage() {
     const faltando: Record<string, string> = {};
     if (!numeroNF.trim()) faltando.numeroNF = 'Informe o número da nota fiscal.';
     if (!fornecedor.trim()) faltando.fornecedor = 'Informe o fornecedor.';
+    const produtosVistos = new Set<string>();
     itens.forEach((item, i) => {
       if (!item.produtoId) faltando[`item.${i}.produto`] = 'Selecione o produto.';
+      // item duplicado: o mesmo produto só entra uma vez na compra (o servidor valida de novo)
+      else if (produtosVistos.has(item.produtoId)) {
+        faltando[`item.${i}.produto`] = 'Este produto já foi adicionado na compra: altere a quantidade do item já lançado.';
+      } else produtosVistos.add(item.produtoId);
       if (!item.quantidade) faltando[`item.${i}.quantidade`] = 'Informe a quantidade.';
       if (!item.valorUnitario) faltando[`item.${i}.valorUnitario`] = 'Informe o valor unitário.';
       // produto vencido não entra no estoque: avisa já aqui, antes da confirmação (o servidor valida de novo)
@@ -325,10 +356,49 @@ export default function ComprasPage() {
                 </ul>
               </td>
               <td className="px-4 py-3 text-right font-medium tabular-nums whitespace-nowrap">{formatBRL(c.valorTotal)}</td>
+              <td className="px-2 py-2 sm:px-4">
+                <RowActions>
+                  <IconAction
+                    label={`Excluir compra da NF ${c.numeroNF}`}
+                    danger
+                    onClick={() => {
+                      setErroExclusao('');
+                      setExcluindo(c);
+                    }}
+                  >
+                    <Trash2 size={16} />
+                  </IconAction>
+                </RowActions>
+              </td>
             </tr>
           ))}
         </tbody>
       </Table>
+
+      {/* Confirmação de exclusão da compra */}
+      <Modal open={excluindo !== null} title="Excluir compra" onClose={() => setExcluindo(null)}>
+        <p className="text-sm text-foreground/70">
+          Excluir a compra da NF <strong className="font-medium text-foreground">{excluindo?.numeroNF}</strong> ({excluindo?.fornecedor}
+          {excluindo ? `, ${formatDate(excluindo.data)}` : ''})? O que ela somou ao estoque será estornado. Essa ação não pode
+          ser desfeita.
+        </p>
+        <ul className="mt-3 space-y-1 text-sm text-foreground/70">
+          {excluindo?.itens.map((i, idx) => (
+            <li key={idx}>
+              {i.produto} — {i.quantidade} {i.unidadeMedida}
+            </li>
+          ))}
+        </ul>
+        {erroExclusao && <span className="mt-3 block text-xs text-primary">{erroExclusao}</span>}
+        <div className="mt-8 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+          <Button variant="ghost" size="md" onClick={() => setExcluindo(null)}>
+            Cancelar
+          </Button>
+          <Button variant="danger" size="md" onClick={confirmarExclusao} isLoading={removendo}>
+            Excluir
+          </Button>
+        </div>
+      </Modal>
 
       <Modal open={modalOpen} title={etapa === 'editar' ? 'Lançar compra' : 'Confirmar compra'} onClose={() => setModalOpen(false)}>
         {etapa === 'editar' ? (
